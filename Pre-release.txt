@@ -1,0 +1,594 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+------------------------------------------------------------
+-- Контейнер
+------------------------------------------------------------
+local parentContainer = playerGui
+do
+	local ok, cg = pcall(function()
+		return gethui and gethui() or CoreGui
+	end)
+	if ok and cg then
+		local testOk = pcall(function()
+			local probe = Instance.new("Folder")
+			probe.Name = "__Probe"
+			probe.Parent = cg
+			probe:Destroy()
+		end)
+		if testOk then
+			parentContainer = cg
+		end
+	end
+end
+
+if parentContainer:FindFirstChild("TTD_TradeFreezerUI_Only") then
+	parentContainer.TTD_TradeFreezerUI_Only:Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "TTD_TradeFreezerUI_Only"
+gui.DisplayOrder = 999999
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = parentContainer
+
+------------------------------------------------------------
+-- Темы и хелперы
+------------------------------------------------------------
+local THEMES = {
+	Violet = {accent = Color3.fromRGB(142, 84, 255), light = Color3.fromRGB(196, 148, 255), dark = Color3.fromRGB(94, 52, 190)},
+	Orchid = {accent = Color3.fromRGB(200, 80, 255), light = Color3.fromRGB(235, 160, 255), dark = Color3.fromRGB(130, 40, 190)},
+	Indigo = {accent = Color3.fromRGB(98, 90, 255), light = Color3.fromRGB(160, 150, 255), dark = Color3.fromRGB(60, 52, 190)},
+	Magenta = {accent = Color3.fromRGB(235, 70, 200), light = Color3.fromRGB(255, 150, 230), dark = Color3.fromRGB(160, 30, 130)},
+	Green = {accent = Color3.fromRGB(52, 200, 110), light = Color3.fromRGB(140, 255, 185), dark = Color3.fromRGB(22, 128, 68)},
+	Yellow = {accent = Color3.fromRGB(250, 200, 40), light = Color3.fromRGB(255, 236, 130), dark = Color3.fromRGB(190, 140, 10)},
+	Red = {accent = Color3.fromRGB(235, 60, 72), light = Color3.fromRGB(255, 140, 150), dark = Color3.fromRGB(160, 24, 40)},
+	-- темы рамки для VIP-фонов
+	Aurora = {accent = Color3.fromRGB(40, 210, 170), light = Color3.fromRGB(140, 255, 220), dark = Color3.fromRGB(20, 130, 110)},
+	Sunset = {accent = Color3.fromRGB(255, 110, 90), light = Color3.fromRGB(255, 175, 150), dark = Color3.fromRGB(190, 60, 60)},
+	Ocean = {accent = Color3.fromRGB(40, 150, 255), light = Color3.fromRGB(130, 200, 255), dark = Color3.fromRGB(20, 90, 190)},
+	Slate = {accent = Color3.fromRGB(150, 156, 178), light = Color3.fromRGB(214, 218, 232), dark = Color3.fromRGB(90, 94, 112)},
+	-- новогодняя: красная рамка/зелёные акценты, красно-зелёный фон, падающий снег
+	Christmas = {
+		accent = Color3.fromRGB(214, 40, 57),
+		light = Color3.fromRGB(110, 230, 140),
+		dark = Color3.fromRGB(22, 120, 60),
+		pcolor = Color3.new(1, 1, 1),
+		bg = {Color3.fromRGB(120, 20, 34), Color3.fromRGB(8, 40, 26)},
+	},
+}
+local THEME_ORDER = {"Violet", "Orchid", "Indigo", "Magenta", "Christmas", "Green", "Yellow", "Red", "Custom", "RGB"}
+local PREMIUM = {Green = true, Yellow = true, Red = true, Custom = true, RGB = true}
+
+-- !!! Вставь сюда свою ссылку-приглашение в Discord
+local DISCORD_LINK = "https://discord.gg/GaprHb2xUZ"
+-- Ключ для dev menu (виден в коде скрипта любому, кто его откроет)
+local DEV_KEY = "MOON4KSIGMA"
+-- Сервер ключей (Cloudflare Worker): вставь сюда адрес своего воркера, без слэша в конце
+local SERVER_URL = "https://floral-boat-e3ac.moon4kmain.workers.dev"
+local SAVE_FILE = "untitled_hub_vip.json" -- сохранение VIP между запусками
+
+local C = {
+	bg = Color3.fromRGB(14, 10, 24),
+	panel = Color3.fromRGB(28, 20, 48),
+	panel2 = Color3.fromRGB(36, 26, 62),
+	text = Color3.fromRGB(246, 240, 255),
+	muted = Color3.fromRGB(160, 148, 192),
+	off = Color3.fromRGB(78, 68, 104),
+	white = Color3.new(1, 1, 1),
+}
+
+local theme = {accent = THEMES.Violet.accent, light = THEMES.Violet.light, dark = THEMES.Violet.dark, pcolor = THEMES.Violet.light}
+local themed, grads, themeHooks = {}, {}, {}
+
+local function tween(obj, t, props, style, dir)
+	local tw = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	tw:Play()
+	return tw
+end
+
+local function kp(t, c)
+	return ColorSequenceKeypoint.new(t, c)
+end
+
+local function gradFor(mode)
+	if mode == "border" then
+		return ColorSequence.new({kp(0, theme.light), kp(0.5, theme.accent), kp(1, theme.dark)})
+	end
+	return ColorSequence.new({kp(0, theme.light), kp(1, theme.dark)})
+end
+
+local function reg(inst, prop, key)
+	table.insert(themed, {inst, prop, key})
+	inst[prop] = theme[key]
+end
+
+local function regGrad(g, mode)
+	table.insert(grads, {g, mode})
+	g.Color = gradFor(mode)
+end
+
+local currentTheme = "Violet"
+local rgbMode = false
+
+local function applyColors(direct)
+	for _, e in ipairs(themed) do
+		if direct then
+			e[1][e[2]] = theme[e[3]]
+		else
+			tween(e[1], 0.3, {[e[2]] = theme[e[3]]})
+		end
+	end
+	for _, g in ipairs(grads) do
+		g[1].Color = gradFor(g[2])
+	end
+	for _, fn in ipairs(themeHooks) do
+		fn()
+	end
+end
+
+local function setTheme(name)
+	if name == "RGB" then
+		rgbMode = true
+		currentTheme = "RGB"
+		return
+	end
+	local t = THEMES[name]
+	if not t then return end
+	rgbMode = false
+	currentTheme = name
+	theme.accent, theme.light, theme.dark = t.accent, t.light, t.dark
+	theme.pcolor = t.pcolor or t.light
+	applyColors(false)
+end
+
+local function new(class, props)
+	local i = Instance.new(class)
+	for k, v in pairs(props) do
+		if k ~= "Parent" then
+			i[k] = v
+		end
+	end
+	if props.Parent then
+		i.Parent = props.Parent
+	end
+	return i
+end
+
+local function corner(p, r)
+	return new("UICorner", {CornerRadius = UDim.new(0, r), Parent = p})
+end
+
+local function label(parent, text, pos, size, textSize, color, font, align)
+	return new("TextLabel", {
+		BackgroundTransparency = 1,
+		Text = text,
+		Position = pos,
+		Size = size,
+		TextSize = textSize,
+		TextColor3 = color,
+		Font = font or Enum.Font.GothamMedium,
+		TextXAlignment = align or Enum.TextXAlignment.Left,
+		Parent = parent,
+	})
+end
+
+local function ripple(btn)
+	local rel = Vector2.new(btn.AbsoluteSize.X / 2, btn.AbsoluteSize.Y / 2)
+	pcall(function()
+		local m = UserInputService:GetMouseLocation()
+		local r = m - btn.AbsolutePosition
+		if r.X >= 0 and r.Y >= 0 and r.X <= btn.AbsoluteSize.X and r.Y <= btn.AbsoluteSize.Y then
+			rel = r
+		end
+	end)
+	local r = new("Frame", {
+		BackgroundColor3 = C.white,
+		BackgroundTransparency = 0.65,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, rel.X, 0, rel.Y),
+		Size = UDim2.new(0, 0, 0, 0),
+		ZIndex = btn.ZIndex + 1,
+		Parent = btn,
+	})
+	corner(r, 999)
+	local s = math.max(btn.AbsoluteSize.X, btn.AbsoluteSize.Y) * 2.2
+	tween(r, 0.55, {Size = UDim2.new(0, s, 0, s), BackgroundTransparency = 1}).Completed:Connect(function()
+		r:Destroy()
+	end)
+end
+
+------------------------------------------------------------
+-- Уведомления
+------------------------------------------------------------
+local notifHolder = new("Frame", {
+	Name = "NotifHolder",
+	Size = UDim2.new(0, 260, 1, -20),
+	Position = UDim2.new(1, -270, 0, 10),
+	BackgroundTransparency = 1,
+	Parent = gui,
+})
+new("UIListLayout", {
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	VerticalAlignment = Enum.VerticalAlignment.Bottom,
+	Padding = UDim.new(0, 8),
+	Parent = notifHolder,
+})
+
+local notifEnabled = true
+local function sendNotif(titleText, descText)
+	if not notifEnabled then return end
+	local DURATION = 2.8
+	local outer = new("Frame", {Size = UDim2.new(1, 0, 0, 58), BackgroundTransparency = 1, Parent = notifHolder})
+	local card = new("Frame", {
+		Size = UDim2.new(1, 0, 1, 0),
+		Position = UDim2.new(1, 30, 0, 0),
+		BackgroundColor3 = C.panel,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Parent = outer,
+	})
+	corner(card, 12)
+	local st = new("UIStroke", {Thickness = 1.3, Transparency = 0.2, Parent = card})
+	st.Color = theme.accent
+	local bar = new("Frame", {Size = UDim2.new(0, 3, 1, 0), BorderSizePixel = 0, BackgroundColor3 = theme.light, Parent = card})
+	label(card, titleText, UDim2.new(0, 14, 0, 8), UDim2.new(1, -24, 0, 18), 13, C.text, Enum.Font.GothamBold)
+	label(card, descText, UDim2.new(0, 14, 0, 27), UDim2.new(1, -24, 0, 16), 11, theme.light)
+	local prog = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 2),
+		Position = UDim2.new(0, 0, 1, -2),
+		BorderSizePixel = 0,
+		BackgroundColor3 = theme.accent,
+		Parent = card,
+	})
+	tween(card, 0.35, {Position = UDim2.new(0, 0, 0, 0)}, Enum.EasingStyle.Back)
+	tween(prog, DURATION, {Size = UDim2.new(0, 0, 0, 2)}, Enum.EasingStyle.Linear)
+	task.delay(DURATION, function()
+		if outer and outer.Parent then
+			tween(card, 0.3, {Position = UDim2.new(1, 30, 0, 0)}).Completed:Connect(function()
+				outer:Destroy()
+			end)
+		end
+	end)
+end
+
+------------------------------------------------------------
+-- Окно
+------------------------------------------------------------
+local FULL = UDim2.new(0, 470, 0, 320)
+local MINI = UDim2.new(0, 260, 0, 42)
+
+local root = new("Frame", {
+	Name = "Root",
+	Size = FULL,
+	Position = UDim2.new(0.5, -235, 0.5, -150),
+	BackgroundTransparency = 1,
+	Parent = gui,
+})
+local rootScale = new("UIScale", {Scale = 0.8, Parent = root})
+
+local shadow = new("ImageLabel", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 50, 1, 50),
+	Position = UDim2.new(0, -25, 0, -25),
+	Image = "rbxassetid://6014261993",
+	ImageTransparency = 0.45,
+	ScaleType = Enum.ScaleType.Slice,
+	SliceCenter = Rect.new(49, 49, 450, 450),
+	Parent = root,
+})
+reg(shadow, "ImageColor3", "accent")
+
+local mainFrame = new("Frame", {
+	Name = "MainFrame",
+	Size = UDim2.new(1, 0, 1, 0),
+	BackgroundColor3 = C.white,
+	BorderSizePixel = 0,
+	Active = true,
+	ClipsDescendants = true,
+	Parent = root,
+})
+corner(mainFrame, 16)
+local bgGradient = new("UIGradient", {
+	Color = ColorSequence.new({kp(0, Color3.fromRGB(38, 24, 68)), kp(1, Color3.fromRGB(12, 9, 22))}),
+	Rotation = 70,
+	Parent = mainFrame,
+})
+
+local mainStroke = new("UIStroke", {Thickness = 2, Transparency = 0, Color = C.white, Parent = mainFrame})
+local borderGrad = new("UIGradient", {Parent = mainStroke})
+regGrad(borderGrad, "border")
+
+-- Фон темы (Christmas меняет фон, остальные темы возвращают стандартный)
+local DEFAULT_BG = ColorSequence.new({kp(0, Color3.fromRGB(38, 24, 68)), kp(1, Color3.fromRGB(12, 9, 22))})
+local lastHadBg = false
+table.insert(themeHooks, function()
+	local t = THEMES[currentTheme]
+	if t and t.bg then
+		bgGradient.Color = ColorSequence.new({kp(0, t.bg[1]), kp(1, t.bg[2])})
+		lastHadBg = true
+	elseif lastHadBg then
+		bgGradient.Color = DEFAULT_BG
+		lastHadBg = false
+	end
+end)
+
+-- Фоновая картинка (VIP)
+local bgImage = new("ImageLabel", {
+	Name = "BgImage",
+	Size = UDim2.new(1, 0, 1, 0),
+	BackgroundTransparency = 1,
+	Image = "",
+	ImageTransparency = 0.45,
+	ScaleType = Enum.ScaleType.Crop,
+	Visible = false,
+	Parent = mainFrame,
+})
+corner(bgImage, 16)
+
+-- Частицы (самый нижний слой)
+local fx = new("Frame", {Name = "FX", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Parent = mainFrame})
+local particles = {}
+for i = 1, 18 do
+	local size = math.random(2, 5)
+	local f = new("Frame", {
+		Size = UDim2.new(0, size, 0, size),
+		BorderSizePixel = 0,
+		BackgroundTransparency = 0.45 + math.random() * 0.4,
+		Parent = fx,
+	})
+	corner(f, 99)
+	reg(f, "BackgroundColor3", "pcolor")
+	table.insert(particles, {f = f, x = math.random(), y = math.random(), s = 0.02 + math.random() * 0.05})
+end
+
+------------------------------------------------------------
+-- Заголовок
+------------------------------------------------------------
+local titleBar = new("Frame", {Name = "TitleBar", Size = UDim2.new(1, 0, 0, 42), BackgroundTransparency = 1, Active = true, Parent = mainFrame})
+
+local titleDot = new("Frame", {Size = UDim2.new(0, 9, 0, 9), Position = UDim2.new(0, 16, 0.5, -4), BorderSizePixel = 0, Parent = titleBar})
+corner(titleDot, 9)
+reg(titleDot, "BackgroundColor3", "light")
+
+label(titleBar, "untitled hub", UDim2.new(0, 34, 0, 0), UDim2.new(0, 160, 1, 0), 13, C.text, Enum.Font.GothamBold)
+local verLbl = label(titleBar, "ultra · purple edition", UDim2.new(0, 168, 0, 0), UDim2.new(0, 150, 1, 0), 10, C.muted)
+
+local function topButton(text, xOffset)
+	local b = new("TextButton", {
+		Size = UDim2.new(0, 26, 0, 26),
+		Position = UDim2.new(1, xOffset, 0.5, -13),
+		BackgroundColor3 = C.panel2,
+		Text = text,
+		TextColor3 = C.text,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = titleBar,
+	})
+	corner(b, 8)
+	b.MouseEnter:Connect(function() tween(b, 0.15, {BackgroundColor3 = theme.dark}) end)
+	b.MouseLeave:Connect(function() tween(b, 0.15, {BackgroundColor3 = C.panel2}) end)
+	return b
+end
+local minBtn = topButton("–", -70)
+local closeBtn = topButton("×", -38)
+
+local divider = new("Frame", {Size = UDim2.new(1, -28, 0, 1), Position = UDim2.new(0, 14, 0, 42), BorderSizePixel = 0, BackgroundTransparency = 0.7, Parent = mainFrame})
+reg(divider, "BackgroundColor3", "accent")
+
+------------------------------------------------------------
+-- Сайдбар
+------------------------------------------------------------
+local sidebar = new("Frame", {
+	Size = UDim2.new(0, 116, 1, -58),
+	Position = UDim2.new(0, 10, 0, 50),
+	BackgroundColor3 = C.panel,
+	BackgroundTransparency = 0.25,
+	BorderSizePixel = 0,
+	Parent = mainFrame,
+})
+corner(sidebar, 12)
+
+local pagesHolder = new("Frame", {
+	Size = UDim2.new(1, -144, 1, -58),
+	Position = UDim2.new(0, 134, 0, 50),
+	BackgroundTransparency = 1,
+	Parent = mainFrame,
+})
+
+local pages, tabs = {}, {}
+local activePage
+
+local function showPage(name)
+	if activePage == name then return end
+	activePage = name
+	for n, p in pairs(pages) do
+		if n == name then
+			p.Visible = true
+			p.Position = UDim2.new(0, 0, 0, 14)
+			tween(p, 0.28, {Position = UDim2.new(0, 0, 0, 0)}, Enum.EasingStyle.Quint)
+		else
+			p.Visible = false
+		end
+	end
+	for n, t in pairs(tabs) do
+		local on = n == name
+		tween(t.btn, 0.2, {BackgroundTransparency = on and 0.75 or 1, TextColor3 = on and C.text or C.muted})
+		tween(t.bar, 0.2, {BackgroundTransparency = on and 0 or 1})
+	end
+end
+
+local function makePage(name)
+	local p = new("Frame", {Name = name, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false, Parent = pagesHolder})
+	pages[name] = p
+	return p
+end
+
+local function makeTab(name, order)
+	local b = new("TextButton", {
+		Size = UDim2.new(1, -16, 0, 34),
+		Position = UDim2.new(0, 8, 0, 10 + (order - 1) * 40),
+		BackgroundTransparency = 1,
+		Text = name,
+		TextColor3 = C.muted,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		AutoButtonColor = false,
+		ClipsDescendants = true,
+		Parent = sidebar,
+	})
+	reg(b, "BackgroundColor3", "accent")
+	b.BackgroundTransparency = 1
+	new("UIPadding", {PaddingLeft = UDim.new(0, 16), Parent = b})
+	corner(b, 9)
+	local bar = new("Frame", {Size = UDim2.new(0, 3, 0, 16), Position = UDim2.new(0, -12, 0.5, -8), BorderSizePixel = 0, BackgroundTransparency = 1, Parent = b})
+	reg(bar, "BackgroundColor3", "light")
+	corner(bar, 3)
+	tabs[name] = {btn = b, bar = bar}
+	b.MouseButton1Click:Connect(function()
+		ripple(b)
+		showPage(name)
+	end)
+end
+
+local uptimeLbl = label(sidebar, "uptime 00:00", UDim2.new(0, 0, 1, -26), UDim2.new(1, 0, 0, 16), 10, C.muted, Enum.Font.GothamMedium, Enum.TextXAlignment.Center)
+label(sidebar, "RightShift = hide", UDim2.new(0, 0, 1, -42), UDim2.new(1, 0, 0, 14), 9, C.off, Enum.Font.GothamMedium, Enum.TextXAlignment.Center)
+
+------------------------------------------------------------
+-- Компоненты
+------------------------------------------------------------
+local function makeButton(parent, text, pos, size, primary)
+	local b = new("TextButton", {
+		Size = size,
+		Position = pos,
+		BackgroundColor3 = C.panel2,
+		BackgroundTransparency = primary and 1 or 0,
+		Text = primary and "" or text,
+		TextColor3 = C.white,
+		TextSize = 13,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		ClipsDescendants = true,
+		Parent = parent,
+	})
+	corner(b, 11)
+	local textLabel
+	if primary then
+		-- градиент на отдельном фоне, чтобы он не красил текст
+		local bgf = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = C.white, BorderSizePixel = 0, ZIndex = 1, Parent = b})
+		corner(bgf, 11)
+		regGrad(new("UIGradient", {Rotation = 15, Parent = bgf}), "grad")
+		textLabel = new("TextLabel", {
+			Size = UDim2.new(1, 0, 1, 0),
+			BackgroundTransparency = 1,
+			Text = text,
+			TextColor3 = C.white,
+			TextSize = 13,
+			Font = Enum.Font.GothamBold,
+			ZIndex = 3,
+			Parent = b,
+		})
+	end
+	local st = new("UIStroke", {Thickness = 1.2, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = b})
+	reg(st, "Color", "light")
+	local sc = new("UIScale", {Parent = b})
+	b.MouseEnter:Connect(function() tween(st, 0.15, {Transparency = 0}) end)
+	b.MouseLeave:Connect(function() tween(st, 0.15, {Transparency = 0.5}) tween(sc, 0.12, {Scale = 1}) end)
+	b.MouseButton1Down:Connect(function() tween(sc, 0.08, {Scale = 0.96}) ripple(b) end)
+	b.MouseButton1Up:Connect(function() tween(sc, 0.15, {Scale = 1}, Enum.EasingStyle.Back) end)
+	return b, textLabel
+end
+
+local function makeToggle(parent, y, text, default, callback)
+	local row = new("Frame", {Size = UDim2.new(1, 0, 0, 40), Position = UDim2.new(0, 0, 0, y), BackgroundColor3 = C.panel, BorderSizePixel = 0, Parent = parent})
+	corner(row, 11)
+	label(row, text, UDim2.new(0, 14, 0, 0), UDim2.new(1, -80, 1, 0), 12, C.text, Enum.Font.GothamBold)
+	local pill = new("TextButton", {
+		Size = UDim2.new(0, 44, 0, 22),
+		Position = UDim2.new(1, -56, 0.5, -11),
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = C.off,
+		Parent = row,
+	})
+	corner(pill, 11)
+	local knob = new("Frame", {Size = UDim2.new(0, 16, 0, 16), Position = UDim2.new(0, 3, 0.5, -8), BackgroundColor3 = C.white, BorderSizePixel = 0, Parent = pill})
+	corner(knob, 8)
+	local state = default
+	local api = {}
+	local function render()
+		tween(pill, 0.22, {BackgroundColor3 = state and theme.accent or C.off})
+		tween(knob, 0.22, {Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)}, Enum.EasingStyle.Back)
+	end
+	function api.Set(v, silent)
+		state = v
+		render()
+		if not silent then callback(state) end
+	end
+	function api.Get() return state end
+	pill.MouseButton1Click:Connect(function()
+		state = not state
+		render()
+		callback(state)
+	end)
+	table.insert(themeHooks, render)
+	render()
+	return api
+end
+
+------------------------------------------------------------
+-- Лог
+------------------------------------------------------------
+local logPage = makePage("Log")
+local logScroll = new("ScrollingFrame", {
+	Size = UDim2.new(1, 0, 1, 0),
+	BackgroundColor3 = C.panel,
+	BackgroundTransparency = 0.25,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 3,
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	Parent = logPage,
+})
+reg(logScroll, "ScrollBarImageColor3", "accent")
+corner(logScroll, 12)
+new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingTop = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), Parent = logScroll})
+new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4), Parent = logScroll})
+
+local logCount = 0
+local function addLog(text)
+	logCount = logCount + 1
+	local l = new("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 16),
+		BackgroundTransparency = 1,
+		Text = "[" .. os.date("%H:%M:%S") .. "]  " .. text,
+		TextColor3 = C.muted,
+		TextSize = 11,
+		Font = Enum.Font.Code,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTransparency = 1,
+		LayoutOrder = logCount,
+		Parent = logScroll,
+	})
+	tween(l, 0.3, {TextTransparency = 0})
+	if logCount > 60 then
+		local first = logScroll:FindFirstChildWhichIsA("TextLabel")
+		if first then first:Destroy() end
+	end
+	logScroll.CanvasPosition = Vector2.new(0, 99999)
+end
+
+------------------------------------------------------------
+-- Главная
+------------------------------
